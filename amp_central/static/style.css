@@ -76,3 +76,5 @@ main:focus, h2:focus { outline: none; }
 .tagrow h3 { margin: 0; font-size: 1em; }
 .toast button { margin-left: 1em; background: none; border: 0; color: inherit; font-size: 1.2em; padding: 0 .3em; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+table.roster { margin-bottom: 1.2em; }
+table.roster caption { text-align: left; font-weight: 600; padding: .3em 0; }

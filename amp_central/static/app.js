@@ -234,6 +234,46 @@ function drawSel() {
   $("#selcount").textContent = `${selected.size} selected: ${[...selected].join(", ")}`;
 }
 
+// ----- channels, network-wide
+
+function drawChannels() {
+  const box = $("#channels");
+  if (box.contains(document.activeElement)) return;
+  // Each hub's own members (every hub knows the others', so only "here" is used)
+  const chans = new Map();
+  for (const h of state.hubs) {
+    if (!h.online) continue;
+    for (const ch of (h.status.channels || []))
+      for (const m of ch.members)
+        if (m.here) {
+          if (!chans.has(ch.channel)) chans.set(ch.channel, []);
+          chans.get(ch.channel).push({ ...m, hubNode: h.node });
+        }
+  }
+  const keys = [...chans.keys()].sort((a, b) => a - b);
+  if (!keys.length) {
+    box.replaceChildren(el("p", { class: "muted" }, "Nobody is in a channel, or channels are off on the hubs."));
+    return;
+  }
+  box.replaceChildren(...keys.map((ch) => {
+    const members = chans.get(ch);
+    const title = ch ? `Channel ${ch}` : "Main channel";
+    const hubs = new Set(members.map((m) => m.hubNode));
+    return el("table", { class: "calls roster" },
+      el("caption", {}, `${title}: ${members.length} node${members.length === 1 ? "" : "s"} on ${hubs.size} hub${hubs.size === 1 ? "" : "s"}`),
+      el("thead", {}, el("tr", {}, ...["Node", "Name", "Hub", "Talker"].map((x) => el("th", { scope: "col" }, x)),
+        el("th", { scope: "col" }, sr("Actions")))),
+      el("tbody", {}, ...members.map((m) => el("tr", {},
+        el("th", { scope: "row", class: "node" }, m.node),
+        el("td", {}, nodeName(m.node)),
+        el("td", {}, hubName(m.hubNode)),
+        el("td", {}, m.talker && m.talker !== m.node ? m.talker : ""),
+        el("td", { class: "actions" }, can("operator") && ch ? el("button", { type: "button",
+          "aria-label": `Move ${m.node} on ${hubName(m.hubNode)} back to main`,
+          onclick: () => command(m.hubNode, `call channel ${m.node} 0`) }, "Back to main") : null)))));
+  }));
+}
+
 // ----- tags, log
 
 function drawTags() {
@@ -279,7 +319,7 @@ async function bulk(action, nodes, channel) {
 }
 
 function show(view, focus = false) {
-  for (const v of ["hubs", "tags", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
+  for (const v of ["hubs", "channels", "tags", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
   document.querySelectorAll("nav button").forEach((b) => {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
@@ -330,18 +370,18 @@ function connect() {
       clockSkew = Date.now() / 1000 - m.state.time;
       $("#me").textContent = `${me.name} (${me.role})`;
       document.body.classList.toggle("operator", can("operator"));
-      drawHubs(); drawTags(); lookupNames();
+      drawHubs(); drawTags(); drawChannels(); lookupNames();
     } else if (m.type === "hub") {
       const i = state.hubs.findIndex((h) => h.node === m.hub.node);
       const was = i >= 0 ? state.hubs[i].online : null;
       if (i >= 0) state.hubs[i] = m.hub; else state.hubs.push(m.hub);
       if (was !== null && was !== m.hub.online) announce(`${m.hub.name} is ${m.hub.online ? "online" : "offline"}`);
-      drawHubs(); drawTags();
+      drawHubs(); drawTags(); drawChannels();
     } else if (m.type === "status") {
       const h = state.hubs.find((h) => h.node === m.node);
       if (h) {
         announceChanges(m.node, h.status || {}, m.status);
-        h.status = m.status; drawHubs(); drawTags(); lookupNames();
+        h.status = m.status; drawHubs(); drawTags(); drawChannels(); lookupNames();
       }
     } else if (m.type === "tags") {
       state.tags = m.tags; drawTags();

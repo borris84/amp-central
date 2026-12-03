@@ -20,6 +20,9 @@ linking and unlinking nodes; and a log of who did what. It runs on its own serve
 - **Actions** (operators and admins): drop a node, move it to a channel, make a link 
   monitor or transceive, connect a node (optionally as a permanent link), see the
   permanent links. Admins can also run any `amp-hub-rx` command on a hub.
+- **Channels**: who is in each channel on every hub (with shared channels between hubs,
+  everyone in a channel hears everyone else in it), with a button to send a node back to
+  the main channel.
 - **Selection and tags**: tick nodes on any of the hubs and move them to a channel, back
   to the main channel, or drop them; save a selection as a tag ("net", "ARES") and act
   on the tag later. Each node is acted on at whichever hub it is connected to.
