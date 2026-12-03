@@ -218,7 +218,8 @@ function callRow(h, c) {
     el("th", { scope: "row", class: "node" }, c.node,
       c.permanent ? el("span", { class: "tag", title: "permanent link" }, el("span", { "aria-hidden": "true" }, "P"), sr(" permanent")) : null),
     el("td", {}, (nodeName(c.node) || (c.app ? "app" : "")) + talker),
-    el("td", {}, MODES[c.mode] || c.mode),
+    el("td", { class: c.timedOut ? "warn" : "" }, c.timedOut ? "timed out (muted)" :
+      c.trunkChannel ? `trunk, channel ${c.trunkChannel}` : c.trunk ? "trunk" : (MODES[c.mode] || c.mode)),
     el("td", {}, c.channel ? String(c.channel) : "main"),
     el("td", { class: "muted peer" }, sr(c.outbound ? "we called, " : "it called, "),
       el("span", { "aria-hidden": "true" }, c.outbound ? "→ " : "← "), c.ip || ""),
