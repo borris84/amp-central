@@ -1,0 +1,6 @@
+# /etc/caddy/Caddyfile: Caddy gets a Let's Encrypt certificate by itself and passes
+# the page, /ws and the hubs' /hub WebSockets to amp-central.
+central.example.com {
+    encode gzip
+    reverse_proxy 127.0.0.1:8080
+}

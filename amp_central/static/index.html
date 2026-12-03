@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>amp-central</title>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+  <p class="brand">amp-central</p>
+  <nav aria-label="Views">
+    <button type="button" data-view="hubs">Hubs</button>
+    <button type="button" data-view="tags">Tags</button>
+    <button type="button" data-view="log" class="needs-operator">Log</button>
+  </nav>
+  <div class="me">
+    <label class="announce"><input type="checkbox" id="announce-talkers"> Announce who is talking</label>
+    <span id="me"></span>
+    <span class="conn"><span id="conn" class="dot" aria-hidden="true"></span> <span id="conn-text">Connecting</span></span>
+    <button type="button" id="logout">Log out</button>
+  </div>
+</header>
+
+<div id="selbar" class="selbar hidden" role="region" aria-label="Selected nodes">
+  <span id="selcount" aria-live="polite"></span>
+  <label>Channel <input id="selch" type="number" min="0" max="99" value="1"></label>
+  <button type="button" id="selmove">Move to the channel</button>
+  <button type="button" id="selmain">Back to main</button>
+  <button type="button" id="seldrop" class="danger">Drop</button>
+  <label>Tag name <input id="seltag"></label>
+  <button type="button" id="selsave">Save as a tag</button>
+  <button type="button" id="selclear">Clear the selection</button>
+</div>
+
+<main id="main" tabindex="-1">
+  <h1 class="sr-only">amp-central</h1>
+  <section id="view-hubs" aria-labelledby="hubs-title">
+    <h2 id="hubs-title" class="sr-only" tabindex="-1">Hubs</h2>
+    <div id="hubs"></div>
+    <div id="nohubs" class="card hidden">No hubs yet. Add one with: python3 -m amp_central hubadd &lt;node&gt;</div>
+  </section>
+  <section id="view-tags" class="hidden" aria-labelledby="tags-title">
+    <div class="card">
+      <h2 id="tags-title" tabindex="-1">Tags</h2>
+      <p class="hint">A tag is a named group of nodes. Moving a tag moves each of its nodes on whichever hub it is connected to.</p>
+      <div id="tags"></div>
+      <form id="tagform" class="row needs-operator" aria-label="Save a tag">
+        <label>Tag name <input name="tagname" required></label>
+        <label>Nodes, separated by commas <input name="nodes" required size="30"></label>
+        <button>Save the tag</button>
+      </form>
+    </div>
+  </section>
+  <section id="view-log" class="hidden" aria-labelledby="log-title">
+    <div class="card"><h2 id="log-title" tabindex="-1">What was done</h2><table id="log"></table></div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden">
+  <span id="toast-text"></span>
+  <button type="button" id="toast-close" aria-label="Close the message">×</button>
+</div>
+<!-- Read out by screen readers: results, errors, and hub/talker events -->
+<div id="status-live" class="sr-only" role="status" aria-live="polite"></div>
+<div id="alert" class="sr-only" role="alert"></div>
+<div id="events-live" class="sr-only" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+[Unit]
+Description=amp-central (central management for Ampersand hubs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=amp-central
+Group=amp-central
+WorkingDirectory=/opt/amp-central
+ExecStart=/usr/bin/python3 -m amp_central -c /etc/amp-central.toml serve
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/amp-central
+
+[Install]
+WantedBy=multi-user.target

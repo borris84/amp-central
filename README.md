@@ -1,0 +1,109 @@
+# amp-central
+
+One web page for all of your Ampersand hubs: who is connected to each one and who is
+talking, live; dropping a node; moving nodes to a channel, alone or as a tagged group;
+linking and unlinking nodes; and a log of who did what. It runs on its own server
+(not on a hub). The hubs dial out to it, so no port has to be opened on any hub.
+
+```
+  browser ──https──▶ Caddy/nginx ──▶ amp-central ◀──wss── hub 506310
+                                            ▲ ◀──wss── hub 506311
+                                            └──────wss── hub 506317
+```
+
+## What it does
+
+- **Hubs**: a card per hub, online or not, with every call: node (and its call sign,
+  description and location from AllStarLink's node list), the talker ID, transceive or
+  monitor, channel, address, how long it has been connected and when it last talked. A
+  call that is talking lights up as it happens.
+- **Actions** (operators and admins): drop a node, move it to a channel, make a link 
+  monitor or transceive, connect a node (optionally as a permanent link), see the
+  permanent links. Admins can also run any `amp-hub-rx` command on a hub.
+- **Selection and tags**: tick nodes on any of the hubs and move them to a channel, back
+  to the main channel, or drop them; save a selection as a tag ("net", "ARES") and act
+  on the tag later. Each node is acted on at whichever hub it is connected to.
+- **Log**: every change, with who made it, on which hub, and what the hub said.
+
+**Accessibility**: the pages are built to be used with a screen reader and the keyboard
+alone. Every control says what it acts on ("Drop 2000 on Main hub"), tables have
+captions and headers, results and errors are read out, hubs going on or offline are
+announced, and "Announce who is talking" (at the top) reads out each new talker. Live
+updates change only what changed and leave the keyboard focus where it was. Nothing is
+shown by color alone, and text meets WCAG AA contrast in light and dark mode. The tests
+check this in a real browser on every view.
+
+Roles: **viewer** (looks), **operator** (the actions; not hub settings like squelch
+trims), **admin** (everything).
+
+## Install (Debian 13, behind Caddy)
+
+```sh
+sudo apt install python3-aiohttp caddy git
+sudo useradd --system --home /var/lib/amp-central --create-home amp-central
+sudo git clone https://github.com/borris84/amp-central /opt/amp-central
+sudo cp /opt/amp-central/etc/amp-central.toml.example /etc/amp-central.toml
+sudo cp /opt/amp-central/etc/amp-central.service /etc/systemd/system/
+sudo cp /opt/amp-central/etc/Caddyfile.example /etc/caddy/Caddyfile   # put your name in it
+cd /opt/amp-central
+sudo -u amp-central python3 -m amp_central useradd you --role admin
+sudo systemctl daemon-reload
+sudo systemctl enable --now amp-central
+sudo systemctl reload caddy
+```
+
+Caddy gets the certificate from Let's Encrypt by itself. For nginx see
+`etc/nginx.conf.example` (the WebSocket upgrade has to be passed on). Without a proxy,
+amp-central can do TLS itself (`tls_cert`/`tls_key` in the config).
+
+## Adding a hub
+
+On the central server:
+
+```sh
+sudo -u amp-central python3 -m amp_central hubadd 506317 --name "Main hub"
+```
+
+It prints a token (only a hash of it is kept). On the hub, in `/etc/amp-hub.env`:
+
+```
+AMP_CENTRAL_URL=wss://central.example.com/hub
+AMP_CENTRAL_TOKEN=<the token>
+```
+
+and restart the hub. It shows up on the page within a few seconds, and dials again
+whenever the connection drops (a restart of either side, a network outage).
+`AMP_CENTRAL_WRITE=OFF` on a hub lets the server look but not change anything there.
+`hubtoken 506317` makes a new token (the old one stops working), `hubdel` removes a hub.
+
+## Users
+
+```sh
+python3 -m amp_central useradd NAME --role viewer|operator|admin
+python3 -m amp_central passwd NAME          # also ends the user's sessions
+python3 -m amp_central role NAME ROLE
+python3 -m amp_central userdel NAME
+python3 -m amp_central users
+```
+
+(`-c /etc/amp-central.toml` is the default config file.) Passwords are kept as scrypt
+hashes. Sessions last a week. Ten failed logins from one address in ten minutes stop
+further tries for a while.
+
+## How it works
+
+The hub keeps a WebSocket to `/hub`, authenticated with `Authorization: Bearer <token>`
+and `X-Amp-Node`. It sends its status (the same information as `amp-hub-rx calls`)
+whenever it changes, at most every 100 ms, and runs the commands the server sends it,
+which are ordinary `amp-hub-rx` commands; the server checks each one against the user's
+role first. The page gets everything live over `/ws`.
+
+## Tests
+
+`python3 -m unittest discover tests` (no network). The end-to-end test (`central` in
+asl-parrot's `amp-core/scripts/e2e`) runs the server with a test CA and two hubs that
+dial in over `wss://`, and drives the API with a user of each role.
+
+## License
+
+GPL v3 or later, like the rest of the Ampersand project.

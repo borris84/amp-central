@@ -1,0 +1,21 @@
+# /etc/amp-central.toml
+
+# Where the web server listens. Behind Caddy or nginx keep it on 127.0.0.1.
+listen = "127.0.0.1:8080"
+
+# The database (users, hubs, tags, the log) and the node list
+data_dir = "/var/lib/amp-central"
+
+# AllStarLink's list of nodes (number|call|description|location), fetched once a day
+# to show who each node is. "" turns it off.
+astdb_url = "https://allmondb.allstarlink.org/"
+
+# Believe X-Forwarded-For / X-Forwarded-Proto from the proxy in front (only when
+# nothing else can reach "listen")
+trust_proxy = true
+
+# Without a proxy, the server can do TLS itself:
+# listen = "0.0.0.0:443"
+# tls_cert = "/etc/letsencrypt/live/central.example.com/fullchain.pem"
+# tls_key = "/etc/letsencrypt/live/central.example.com/privkey.pem"
+# trust_proxy = false
