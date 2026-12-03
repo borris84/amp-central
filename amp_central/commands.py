@@ -12,6 +12,8 @@ READ = [
     r"(rpt )?playback( status)?",
     r"(rpt )?squelch trim( (?!reload\b)\S+)?",
     r"core show (version|uptime( seconds)?)",
+    r"(rpt )?lists( json)?",
+    r"database (show|get)( \S+){0,2}",
 ]
 
 # Commands that an operator (a net control) may also send

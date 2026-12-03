@@ -23,6 +23,11 @@ linking and unlinking nodes; and a log of who did what. It runs on its own serve
 - **Channels**: who is in each channel on every hub (with shared channels between hubs,
   everyone in a channel hears everyone else in it), with a button to send a node back to
   the main channel.
+- **Allow and deny lists**: kept here and the same on every hub. An entry added or
+  removed goes to every hub at once; a hub that was offline gets the changes when it
+  comes back. Each hub's own policies (nodes and apps: open or allowlist) are shown, and
+  whether its lists match. To start, import a hub's existing lists (until then nothing is
+  sent to the hubs).
 - **Selection and tags**: tick nodes on any of the hubs and move them to a channel, back
   to the main channel, or drop them; save a selection as a tag ("net", "ARES") and act
   on the tag later. Each node is acted on at whichever hub it is connected to.

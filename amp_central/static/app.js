@@ -274,6 +274,66 @@ function drawChannels() {
   }));
 }
 
+// ----- allow/deny lists, the same on every hub
+
+let listsView = null;
+
+async function loadLists() {
+  try { listsView = await api("/api/lists", undefined, "GET"); drawLists(); } catch (e) { /* not logged in yet */ }
+}
+
+function drawLists() {
+  const v = listsView;
+  if (!v) return;
+  const stateBox = $("#lists-state"), box = $("#lists");
+  if (stateBox.contains(document.activeElement) || box.contains(document.activeElement)) return;
+  const hubRows = Object.entries(v.hubs).map(([node, h]) => {
+    const hub = state.hubs.find((x) => x.node === node);
+    const readOnly = hub && hub.allowChanges === false;
+    const st = !h.online ? "offline" : !v.managed ? "not kept here yet" : h.inSync ? "in sync" :
+      readOnly ? "different: the hub is read only (AMP_CENTRAL_WRITE=OFF)" : "different (syncing)";
+    return el("tr", {},
+      el("th", { scope: "row", class: "node" }, hubName(node)),
+      el("td", {}, h.nodePolicy || "?"), el("td", {}, h.appPolicy || "?"),
+      el("td", { class: h.online && v.managed && !h.inSync ? "warn" : "" }, st),
+      el("td", { class: "actions" }, can("admin") && h.online ? el("button", { type: "button",
+        "aria-label": `Import the lists of ${hubName(node)}`,
+        onclick: async () => {
+          try { const r = await api("/api/lists/import", { hub: node }); listsView = r;
+            toast(`Imported from ${hubName(node)}: ${r.added} new entr${r.added === 1 ? "y" : "ies"}. Every hub gets them now.`); drawLists();
+          } catch (e) { toast(e.message, true); } } }, "Import") : null));
+  });
+  stateBox.replaceChildren(...[
+    v.managed ? null : el("p", { class: "notice" }, "The lists aren't kept here yet, so nothing is sent to the hubs. " +
+      "Import a hub's lists (admin) or add an entry to start; after that every hub gets the same lists."),
+    el("table", { class: "calls roster" }, el("caption", {}, "Hubs: their policies and whether their lists are the same as these"),
+      el("thead", {}, el("tr", {}, ...["Hub", "Nodes", "Apps", "Lists"].map((x) => el("th", { scope: "col" }, x)),
+        el("th", { scope: "col" }, sr("Actions")))),
+      el("tbody", {}, ...hubRows)),
+    can("admin") && v.managed ? el("p", {}, el("button", { type: "button", onclick: async () => {
+      try { listsView = await api("/api/lists/sync", {}); toast("Sent to every hub"); drawLists(); } catch (e) { toast(e.message, true); }
+    } }, "Send to every hub again")) : null].filter(Boolean));
+
+  const families = ["allowlist", "denylist", "bridgeignore"];
+  box.replaceChildren(...families.map((f) => {
+    const rows = v.rows.filter((r) => r.family === f);
+    return el("table", { class: "calls roster" },
+      el("caption", {}, `${f}: ${rows.length} entr${rows.length === 1 ? "y" : "ies"}`),
+      el("thead", {}, el("tr", {}, ...["Entry", "Reason", "Added by"].map((x) => el("th", { scope: "col" }, x)),
+        el("th", { scope: "col" }, sr("Actions")))),
+      el("tbody", {}, ...(rows.length ? rows.map((r) => el("tr", {},
+        el("th", { scope: "row", class: "node" }, r.entry),
+        el("td", {}, r.reason), el("td", { class: "muted" }, r.added_by),
+        el("td", { class: "actions" }, can("operator") ? el("button", { type: "button", class: "danger",
+          "aria-label": `Remove ${r.entry} from the ${f}`,
+          onclick: () => confirm(`Remove ${r.entry} from the ${f} on every hub?`) &&
+            api("/api/lists", { family: f, entry: r.entry }, "DELETE")
+              .then((x) => { listsView = x; toast(`${r.entry} removed from the ${f} on every hub`); drawLists(); })
+              .catch((e) => toast(e.message, true)) }, "Remove") : null)))
+        : [el("tr", {}, el("td", { colspan: 4, class: "muted" }, "Empty."))])));
+  }));
+}
+
 // ----- tags, log
 
 function drawTags() {
@@ -319,11 +379,12 @@ async function bulk(action, nodes, channel) {
 }
 
 function show(view, focus = false) {
-  for (const v of ["hubs", "channels", "tags", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
+  for (const v of ["hubs", "channels", "tags", "lists", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
   document.querySelectorAll("nav button").forEach((b) => {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
   if (view === "log") drawLog();
+  if (view === "lists") loadLists();
   if (focus) $(`#view-${view} h2`)?.focus();
   drawSel();
 }
@@ -385,6 +446,8 @@ function connect() {
       }
     } else if (m.type === "tags") {
       state.tags = m.tags; drawTags();
+    } else if (m.type === "lists") {
+      if (!$("#view-lists").classList.contains("hidden")) loadLists();
     } else if (m.type === "audit") {
       if (!$("#view-log").classList.contains("hidden")) drawLog();
     }
@@ -412,6 +475,17 @@ $("#tagform").addEventListener("submit", async (e) => {
     await api("/api/tags", { name, nodes: f.nodes.value.split(/[\s,]+/).filter(Boolean) });
     toast(`Tag ${name} saved`);
     f.reset();
+  } catch (err) { toast(err.message, true); }
+});
+$("#listform").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const entry = f.entry.value.trim();
+  try {
+    listsView = await api("/api/lists", { family: f.family.value, entry, reason: f.reason.value.trim() });
+    toast(`${entry} added to the ${f.family.value} on every hub`);
+    f.entry.value = ""; f.reason.value = "";
+    drawLists();
   } catch (err) { toast(err.message, true); }
 });
 $("#toast-close").addEventListener("click", () => $("#toast").classList.add("hidden"));

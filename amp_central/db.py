@@ -37,6 +37,18 @@ CREATE TABLE IF NOT EXISTS sessions (
     created INTEGER NOT NULL,
     expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS list_entries (
+    family TEXT NOT NULL,
+    entry TEXT NOT NULL COLLATE NOCASE,
+    reason TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL DEFAULT '',
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (family, entry)
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     time INTEGER NOT NULL,
@@ -71,6 +83,25 @@ def check_password(password: str, stored: str) -> bool:
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+LIST_FAMILIES = ("allowlist", "denylist", "bridgeignore")
+
+
+def valid_entry(entry: str) -> bool:
+    return 0 < len(entry) <= 32 and all(c.isalnum() or c in "-_/" for c in entry)
+
+
+def lists_fingerprint(lists) -> str:
+    """The same fingerprint as the hubs' (NodeLists::fingerprintOf): FNV-1a 64 over
+    "family\tentry\treason\n", sorted by family then entry (byte order)."""
+    h = 1469598103934665603
+    for family in sorted(lists):
+        for entry in sorted(lists[family]):
+            for b in f"{family}\t{entry}\t{lists[family][entry]}\n".encode():
+                h ^= b
+                h = (h * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
 
 
 def valid_node(node: str) -> bool:
@@ -193,6 +224,55 @@ class Db:
 
     def tags(self):
         return {r["name"]: json.loads(r["nodes"]) for r in self.c.execute("SELECT * FROM tags ORDER BY name")}
+
+    # ----- allow/deny lists (kept the same on every hub)
+    def lists(self):
+        out = {}
+        for r in self.c.execute("SELECT family, entry, reason FROM list_entries ORDER BY family, entry"):
+            out.setdefault(r["family"], {})[r["entry"]] = r["reason"]
+        return out
+
+    def list_rows(self):
+        return [dict(r) for r in self.c.execute("SELECT * FROM list_entries ORDER BY family, entry")]
+
+    def put_entry(self, family, entry, reason, user):
+        if family not in LIST_FAMILIES:
+            raise ValueError("the list is one of " + ", ".join(LIST_FAMILIES))
+        entry = entry.strip()
+        if not valid_entry(entry):
+            raise ValueError(f'"{entry}" isn\'t a node number or call sign')
+        self.c.execute("INSERT OR REPLACE INTO list_entries VALUES (?, ?, ?, ?, ?)",
+                       (family, entry, (reason or "")[:200], user, int(time.time())))
+        self.set_setting("lists_managed", "1")
+
+    def del_entry(self, family, entry):
+        n = self.c.execute("DELETE FROM list_entries WHERE family = ? AND entry = ?",
+                           (family, entry)).rowcount
+        self.set_setting("lists_managed", "1")
+        return n > 0
+
+    def merge_lists(self, lists, user):
+        """Adds what isn't there yet (what is there keeps its reason)."""
+        n = 0
+        for family, entries in lists.items():
+            if family not in LIST_FAMILIES or not isinstance(entries, dict):
+                continue
+            for entry, reason in entries.items():
+                if valid_entry(entry):
+                    n += self.c.execute("INSERT OR IGNORE INTO list_entries VALUES (?, ?, ?, ?, ?)",
+                                        (family, entry, str(reason or "")[:200], user, int(time.time()))).rowcount
+        self.set_setting("lists_managed", "1")
+        return n
+
+    def lists_managed(self):
+        return self.setting("lists_managed") == "1"
+
+    def setting(self, key, default=None):
+        r = self.c.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return r["value"] if r else default
+
+    def set_setting(self, key, value):
+        self.c.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, value))
 
     # ----- audit log
     def audit(self, user: str, hub, action: str, result: str = ""):

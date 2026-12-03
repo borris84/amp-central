@@ -15,6 +15,7 @@
     <button type="button" data-view="hubs">Hubs</button>
     <button type="button" data-view="channels">Channels</button>
     <button type="button" data-view="tags">Tags</button>
+    <button type="button" data-view="lists">Lists</button>
     <button type="button" data-view="log" class="needs-operator">Log</button>
   </nav>
   <div class="me">
@@ -60,6 +61,26 @@
         <label>Nodes, separated by commas <input name="nodes" required size="30"></label>
         <button>Save the tag</button>
       </form>
+    </div>
+  </section>
+  <section id="view-lists" class="hidden" aria-labelledby="lists-title">
+    <div class="card">
+      <h2 id="lists-title" tabindex="-1">Allow and deny lists</h2>
+      <p class="hint">These lists are kept here and are the same on every hub. Each hub has its own
+        policies: <b>open</b> lets anyone in but the denylist, <b>allowlist</b> lets in only the
+        allowlist (never the denylist). Node numbers match nodes; call signs match app users.</p>
+      <div id="lists-state"></div>
+      <form id="listform" class="row needs-operator" aria-label="Add to a list">
+        <label>List <select name="family">
+          <option value="allowlist">allowlist</option>
+          <option value="denylist">denylist</option>
+          <option value="bridgeignore">bridgeignore</option>
+        </select></label>
+        <label>Node number or call sign <input name="entry" required size="12" autocomplete="off"></label>
+        <label>Reason <input name="reason" size="24" autocomplete="off"></label>
+        <button>Add</button>
+      </form>
+      <div id="lists"></div>
     </div>
   </section>
   <section id="view-log" class="hidden" aria-labelledby="log-title">

@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 from aiohttp import web, WSMsgType
 
 from . import commands
-from .db import Db, valid_node
+from .db import Db, valid_node, LIST_FAMILIES, lists_fingerprint
 
 log = logging.getLogger("amp-central")
 
@@ -124,6 +124,57 @@ class Central:
             await self.broadcast({"type": "audit"})
         return text
 
+    # ----- allow/deny lists: the same on every hub
+
+    async def hub_command(self, node, line):
+        """A command of our own (not a user's) to a hub; its answer."""
+        hub = self.hubs.get(node)
+        if not hub:
+            return None
+        cid = hub.next_id
+        hub.next_id += 1
+        fut = asyncio.get_running_loop().create_future()
+        hub.pending[cid] = fut
+        try:
+            await hub.ws.send_str(json.dumps({"type": "cmd", "id": cid, "line": line}))
+            return await asyncio.wait_for(fut, COMMAND_TIMEOUT)
+        except (asyncio.TimeoutError, ConnectionError):
+            return None
+        finally:
+            hub.pending.pop(cid, None)
+
+    async def sync_lists(self, node):
+        """Makes a hub's lists the same as ours (only once the lists are kept here)."""
+        if not self.db.lists_managed() or node not in self.hubs:
+            return
+        lists = self.db.lists()
+        for family in LIST_FAMILIES:
+            text = await self.hub_command(node, f"database sync {family}/{node} " +
+                                          json.dumps(lists.get(family, {}), separators=(",", ":")))
+            if text is None or "now has" not in text:
+                log.warning("Lists not synced to %s (%s): %s", node, family, (text or "no answer").strip())
+                return
+        log.info("Lists synced to %s", node)
+
+    async def sync_all_lists(self):
+        await asyncio.gather(*(self.sync_lists(n) for n in list(self.hubs)))
+        await self.broadcast({"type": "lists"})
+
+    def lists_view(self):
+        lists = self.db.lists()
+        fp = lists_fingerprint(lists)
+        hubs = {}
+        for h in self.db.hubs():
+            st = self.last_status.get(h["node"], {}).get("lists")
+            hubs[h["node"]] = {
+                "online": h["node"] in self.hubs,
+                "nodePolicy": st.get("nodePolicy") if st else None,
+                "appPolicy": st.get("appPolicy") if st else None,
+                "inSync": bool(st) and st.get("fingerprint") == fp,
+            }
+        return {"managed": self.db.lists_managed(), "rows": self.db.list_rows(),
+                "fingerprint": fp, "hubs": hubs}
+
     def where(self, node):
         """The hubs where a node is connected now."""
         return [h for h, st in self.last_status.items()
@@ -160,8 +211,13 @@ class Central:
                 if t == "hello":
                     hub.hello = m
                     await self.broadcast({"type": "hub", "hub": self.hub_view(node)})
+                    # A hub that comes (back) is brought up to date
+                    asyncio.create_task(self.sync_lists(node))
                 elif t == "status":
+                    before = (self.last_status.get(node) or {}).get("lists")
                     self.last_status[node] = m
+                    if m.get("lists") != before:
+                        await self.broadcast({"type": "lists"})
                     await self.broadcast({"type": "status", "node": node, "status": m})
                 elif t == "result":
                     fut = hub.pending.get(m.get("id"))
@@ -281,6 +337,56 @@ class Central:
                 results.append({"node": n, "hub": h, "text": await self.run_command(h, line, u)})
         return web.json_response(results)
 
+    async def api_lists(self, request):
+        u = self.need(request)
+        if request.method == "GET":
+            return web.json_response(self.lists_view())
+        if u["role"] == "viewer":
+            raise web.HTTPForbidden(text="A viewer can't change the lists")
+        body = await request.json()
+        family, entry = str(body.get("family", "")), str(body.get("entry", "")).strip()
+        try:
+            if request.method == "DELETE":
+                if not self.db.del_entry(family, entry):
+                    raise web.HTTPNotFound(text=f"{entry} isn't on the {family}")
+                self.db.audit(u["name"], None, f"remove {entry} from the {family}")
+            else:
+                self.db.put_entry(family, entry, str(body.get("reason", "")), u["name"])
+                self.db.audit(u["name"], None, f"add {entry} to the {family}" +
+                              (f" ({body.get('reason')})" if body.get("reason") else ""))
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e))
+        log.info("%s changed the lists: %s %s %s", u["name"], request.method, family, entry)
+        await self.sync_all_lists()
+        await self.broadcast({"type": "audit"})
+        return web.json_response(self.lists_view())
+
+    async def api_lists_import(self, request):
+        """Takes a hub's lists as they are (the first time, so nothing is lost)."""
+        u = self.need(request, "admin")
+        body = await request.json()
+        node = str(body.get("hub", ""))
+        text = await self.hub_command(node, "lists json")
+        if text is None:
+            raise web.HTTPConflict(text=f"Hub {node} isn't connected")
+        try:
+            hub_lists = json.loads(text).get("lists", {})
+        except ValueError:
+            raise web.HTTPBadGateway(text=f"Hub {node} didn't send its lists: {text.strip()[:200]}")
+        added = self.db.merge_lists(hub_lists, u["name"])
+        self.db.audit(u["name"], node, f"import the lists ({added} new)")
+        await self.sync_all_lists()
+        await self.broadcast({"type": "audit"})
+        return web.json_response({"added": added, **self.lists_view()})
+
+    async def api_lists_sync(self, request):
+        u = self.need(request, "admin")
+        if not self.db.lists_managed():
+            raise web.HTTPConflict(text="The lists aren't kept here yet: add an entry or import a hub's lists first")
+        await self.sync_all_lists()
+        self.db.audit(u["name"], None, "sync the lists to every hub")
+        return web.json_response(self.lists_view())
+
     async def api_audit(self, request):
         u = self.need(request)
         if u["role"] == "viewer":
@@ -365,6 +471,11 @@ def make_app(db: Db, config: dict) -> web.Application:
         web.post("/api/tags", c.api_tags),
         web.delete("/api/tags", c.api_tags),
         web.get("/api/audit", c.api_audit),
+        web.get("/api/lists", c.api_lists),
+        web.post("/api/lists", c.api_lists),
+        web.delete("/api/lists", c.api_lists),
+        web.post("/api/lists/import", c.api_lists_import),
+        web.post("/api/lists/sync", c.api_lists_sync),
         web.static("/static", STATIC),
     ])
 
