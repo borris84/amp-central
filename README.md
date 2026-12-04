@@ -44,7 +44,18 @@ check this in a real browser on every view.
 Roles: **viewer** (looks), **operator** (the actions; not hub settings like squelch
 trims), **admin** (everything).
 
-## Install (Debian 13, behind Caddy)
+## Install
+
+On Debian 12 or 13, or Ubuntu 22.04 or later:
+
+```sh
+curl -fsSL https://borris84.github.io/ampersand/install.sh | sudo bash
+```
+
+It installs amp-central as a service, adds your first (admin) user, and can set up
+Caddy for HTTPS. See <https://borris84.github.io/ampersand/>. The same by hand:
+
+### By hand (Debian 13, behind Caddy)
 
 ```sh
 sudo apt install python3-aiohttp caddy git

@@ -1,0 +1,26 @@
+# Publishes a GitHub release for a tag (the installer, https://borris84.github.io/ampersand/,
+# installs the latest one). amp-central is Python: the release is the source.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-aiohttp > /dev/null
+          python3 -m unittest discover tests
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes "Install with: curl -fsSL https://borris84.github.io/ampersand/install.sh | sudo bash"

@@ -14,7 +14,11 @@ import logging
 import os
 import sys
 import time
-import tomllib
+try:
+    import tomllib
+except ImportError:
+    # (Python 3.10, ex: Ubuntu 22.04: the python3-tomli package)
+    import tomli as tomllib
 
 from .db import Db, ROLES
 
