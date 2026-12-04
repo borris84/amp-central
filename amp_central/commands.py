@@ -14,6 +14,7 @@ READ = [
     r"core show (version|uptime( seconds)?)",
     r"(rpt )?lists( json)?",
     r"database (show|get)( \S+){0,2}",
+    r"(rpt )?archive( (list|json)( \d{1,4})?)?",
 ]
 
 # Commands that an operator (a net control) may also send
@@ -23,6 +24,7 @@ OPERATE = [
     r"rpt fun \S+ \*?[0-9*#]{1,20}",
     r"(rpt )?playback \S+ .+",
     r"(rpt )?playback stop",
+    r"(rpt )?archive (on|off)",
 ]
 
 

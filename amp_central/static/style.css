@@ -80,3 +80,5 @@ table.roster { margin-bottom: 1.2em; }
 table.roster caption { text-align: left; font-weight: 600; padding: .3em 0; }
 .notice { background: var(--keyed); border: 1px solid var(--keyed-line); padding: .6em .8em; border-radius: 6px; }
 td.warn { color: var(--talk-text); font-weight: 600; }
+.state.rec { background: var(--keyed); border: 1px solid var(--keyed-line); }
+a.button { display: inline-block; padding: .25em .7em; border: 1px solid currentColor; border-radius: 4px; text-decoration: none; }

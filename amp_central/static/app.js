@@ -164,6 +164,8 @@ function updateCard(c, h) {
     `${h.name} `, h.name !== h.node ? el("span", { class: "muted" }, h.node) : null,
     el("span", { class: "state " + (h.online ? "up" : "down") }, h.online ? "online" : "offline"),
     talking.length ? el("span", { class: "talking-badge" }, `${talking.join(", ")} talking`) : null,
+    st.archive && st.archive.recording ? el("span", { class: "state rec" }, "recording") :
+      st.archive && st.archive.state === "on" ? el("span", { class: "state muted" }, "archive on") : null,
     el("span", { class: "muted right" }, h.online ? `up ${ago(h.since)}` + (h.allowChanges === false ? ", read only" : "")
       : `last seen ${h.lastSeen ? ago(h.lastSeen) + " ago" : "never"}`));
   c.caption.textContent = `Calls on ${h.name}: ${calls.length}` + (talking.length ? `, ${talking.join(", ")} talking` : "");
@@ -336,6 +338,84 @@ function drawLists() {
   }));
 }
 
+// ----- archive
+
+let archiveView = null;   // { hub, ...the hub's "archive json" }
+
+function fmtBytes(n) {
+  return n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.ceil(n / 1e3) + " KB";
+}
+function fmtSecs(s) {
+  s = Math.round(s);
+  return s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
+}
+
+function drawArchiveHubs() {
+  const sel = $("#archive-hub");
+  if (sel.contains(document.activeElement)) return;
+  const was = sel.value;
+  sel.replaceChildren(...state.hubs.map((h) => el("option", { value: h.node }, `${h.name}${h.online ? "" : " (offline)"}`)));
+  if (state.hubs.some((h) => h.node === was)) sel.value = was;
+  // (at first: a hub that is recording, if there is one)
+  else {
+    const rec = state.hubs.find((h) => h.online && ((h.status || {}).archive || {}).state === "on");
+    if (rec) sel.value = rec.node;
+  }
+}
+
+async function loadArchive() {
+  drawArchiveHubs();
+  const hub = $("#archive-hub").value;
+  if (!hub) { $("#archive-state").replaceChildren(el("p", { class: "muted" }, "No hubs.")); return; }
+  try {
+    const r = await api("/api/command", { hub, line: "archive json 200" });
+    const text = (r.text || "").trim();
+    archiveView = text.startsWith("{") ? { hub, ...JSON.parse(text) } : { hub, error: text };
+  } catch (e) { archiveView = { hub, error: e.message }; }
+  drawArchive();
+}
+
+function drawArchive() {
+  const v = archiveView, box = $("#archive"), stateBox = $("#archive-state");
+  if (!v) return;
+  const name = hubName(v.hub);
+  if (v.error) {
+    stateBox.replaceChildren(el("p", { class: "notice" }, /Unknown|not understood|Usage: rpt/i.test(v.error) ?
+      `${name} has no archive (its amp-hub is older than this page).` : v.error));
+    box.replaceChildren();
+    return;
+  }
+  const hubState = state.hubs.find((h) => h.node === v.hub);
+  const readOnly = hubState && hubState.allowChanges === false;
+  const words = v.state === "never" ? "never (AMP_ARCHIVE=NEVER on the hub)" : v.state === "on" ?
+    (v.recording ? "on, recording now" : "on") : "off";
+  stateBox.replaceChildren(el("p", {},
+    el("b", {}, `${name}: `), `archive ${words}. `,
+    el("span", { class: "muted" }, `${v.mode === "continuous" ? "Continuous files" : "A file for each transmission"}, ` +
+      `${v.format === "8k" ? "8 kHz" : v.format === "stereo" ? "stereo" : "mono"}; ${v.files} file(s), ${fmtBytes(v.bytes)}. `),
+    can("operator") && v.state !== "never" && !readOnly ? el("button", { type: "button", onclick: async () => {
+      await command(v.hub, `archive ${v.state === "on" ? "off" : "on"}`); loadArchive(); } },
+      v.state === "on" ? "Turn the archive off" : "Turn the archive on") : null));
+  box.replaceChildren(el("table", { class: "calls roster" },
+    el("caption", {}, `Recordings on ${name}, newest first` + (v.list.length >= 200 ? " (the newest 200)" : "")),
+    el("thead", {}, el("tr", {}, ...["Recording", "When", "Length", "Format", "Size"].map((x) => el("th", { scope: "col" }, x)),
+      el("th", { scope: "col" }, sr("Actions")))),
+    el("tbody", {}, ...(v.list.length ? v.list.map((f) => el("tr", {},
+      el("th", { scope: "row", class: "node" }, f.name),
+      el("td", {}, new Date(f.time * 1000).toLocaleString()),
+      el("td", {}, fmtSecs(f.seconds)),
+      el("td", {}, `${f.rate / 1000} kHz ${f.channels === 2 ? "stereo" : "mono"}`),
+      el("td", {}, fmtBytes(f.bytes)),
+      el("td", { class: "actions" },
+        can("operator") && !readOnly ? el("a", { href: `/api/archive/${encodeURIComponent(v.hub)}/${encodeURIComponent(f.name)}`,
+          download: `${v.hub}-${f.name}`, class: "button" }, "Download ", sr(f.name)) : null,
+        can("admin") ? el("button", { type: "button", class: "danger", onclick: async () => {
+          if (!confirm(`Delete ${f.name} on ${name}?`)) return;
+          await command(v.hub, `archive delete ${f.name}`); loadArchive(); } }, "Delete ", sr(f.name)) : null)))
+      : [el("tr", {}, el("td", { colspan: 6, class: "muted" }, "No recordings."))]))),
+    readOnly ? el("p", { class: "muted" }, "This hub is read only (AMP_CENTRAL_WRITE=OFF): recordings can't be downloaded from it here.") : "");
+}
+
 // ----- tags, log
 
 function drawTags() {
@@ -381,12 +461,13 @@ async function bulk(action, nodes, channel) {
 }
 
 function show(view, focus = false) {
-  for (const v of ["hubs", "channels", "tags", "lists", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
+  for (const v of ["hubs", "channels", "tags", "lists", "archive", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
   document.querySelectorAll("nav button").forEach((b) => {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
   if (view === "log") drawLog();
   if (view === "lists") loadLists();
+  if (view === "archive") loadArchive();
   if (focus) $(`#view-${view} h2`)?.focus();
   drawSel();
 }
@@ -491,6 +572,8 @@ $("#listform").addEventListener("submit", async (e) => {
   } catch (err) { toast(err.message, true); }
 });
 $("#toast-close").addEventListener("click", () => $("#toast").classList.add("hidden"));
+$("#archive-hub").addEventListener("change", loadArchive);
+$("#archive-refresh").addEventListener("click", loadArchive);
 const at = $("#announce-talkers");
 at.checked = announceTalkers;
 at.addEventListener("change", () => {

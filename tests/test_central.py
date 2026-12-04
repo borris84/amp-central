@@ -82,10 +82,13 @@ class TestDb(unittest.TestCase):
 
 class TestCommands(unittest.TestCase):
     def test_roles(self):
-        read = ["calls", "links", "rpt stats 506317", "playback", "squelch trim", "core show uptime seconds"]
+        read = ["calls", "links", "rpt stats 506317", "playback", "squelch trim", "core show uptime seconds",
+                "archive", "archive list", "archive json 200"]
         operate = ["call drop 2000", "rpt call channel 2000 3", "rpt cmd 506317 ilink 3 2000",
-                   "rpt cmd 506317 ilink 6 0", "rpt fun 506317 *32000", "playback 506317 -h id", "playback stop"]
-        admin = ["squelch trim 2000 300", "squelch trim reload", "anything at all"]
+                   "rpt cmd 506317 ilink 6 0", "rpt fun 506317 *32000", "playback 506317 -h id", "playback stop",
+                   "archive on", "archive off"]
+        admin = ["squelch trim 2000 300", "squelch trim reload", "anything at all",
+                 "archive delete 2026-01-01-00-00-00-2000.wav"]
         for line in read:
             self.assertTrue(commands.allowed("viewer", line), line)
             self.assertTrue(commands.allowed("operator", line), line)

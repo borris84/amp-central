@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import urllib.request
 from urllib.parse import urlparse
@@ -22,6 +23,11 @@ log = logging.getLogger("amp-central")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 COOKIE = "amp_session"
 COMMAND_TIMEOUT = 8
+# Archive downloads: the size of each part asked for, and how long to wait for it
+FETCH_LEN = 256 * 1024
+FETCH_TIMEOUT = 60
+ARCHIVE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,199}\.wav")
+RANKS = {"viewer": 0, "operator": 1, "admin": 2}
 LOGIN_FAILS_MAX = 10
 LOGIN_FAILS_WINDOW = 600
 
@@ -36,6 +42,7 @@ class Hub:
         self.status = {}
         self.since = int(time.time())
         self.pending = {}
+        self.fetches = {}           # id -> future of (header, bytes)
         self.next_id = 1
 
 
@@ -124,6 +131,67 @@ class Central:
             await self.broadcast({"type": "audit"})
         return text
 
+    # ----- archive downloads (the hub sends the file a part at a time)
+
+    async def fetch_part(self, node, file, offset):
+        """One part of an archive file from a hub: (header, bytes)."""
+        hub = self.hubs.get(node)
+        if not hub:
+            raise ConnectionError(f"Hub {node} isn't connected")
+        fid = hub.next_id
+        hub.next_id += 1
+        fut = asyncio.get_running_loop().create_future()
+        hub.fetches[fid] = fut
+        try:
+            await hub.ws.send_str(json.dumps({"type": "fetch", "id": fid, "file": file,
+                                              "offset": offset, "len": FETCH_LEN}))
+            return await asyncio.wait_for(fut, FETCH_TIMEOUT)
+        finally:
+            hub.fetches.pop(fid, None)
+
+    async def api_archive(self, request):
+        u = self.need(request)
+        if RANKS.get(u["role"], 0) < RANKS["operator"]:
+            raise web.HTTPForbidden(text="Only an operator or an admin can download recordings")
+        node, file = request.match_info["node"], request.match_info["file"]
+        if not valid_node(node) or not ARCHIVE_NAME.fullmatch(file) or ".." in file:
+            raise web.HTTPNotFound(text="No such recording")
+        try:
+            h, data = await self.fetch_part(node, file, 0)
+        except (ConnectionError, asyncio.TimeoutError) as e:
+            raise web.HTTPConflict(text=str(e) or f"Hub {node} didn't answer")
+        if h.get("error"):
+            raise web.HTTPNotFound(text=h["error"])
+        size = int(h.get("size", 0))
+        resp = web.StreamResponse(headers={
+            "Content-Type": "audio/wav",
+            "Content-Disposition": f'attachment; filename="{node}-{file}"',
+            "Content-Length": str(size),
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "same-origin",
+        })
+        await resp.prepare(request)
+        self.db.audit(u["name"], node, f"archive download {file}", f"{size} bytes")
+        log.info("%s downloads %s from %s (%d bytes)", u["name"], file, node, size)
+        await self.broadcast({"type": "audit"})
+        sent = 0
+        while True:
+            await resp.write(data)
+            sent += len(data)
+            if h.get("eof") or not data or sent >= size:
+                break
+            try:
+                h, data = await self.fetch_part(node, file, sent)
+            except (ConnectionError, asyncio.TimeoutError):
+                # (the download ends short: the browser sees it didn't finish)
+                log.warning("Download of %s from %s cut off at %d of %d bytes", file, node, sent, size)
+                break
+            if h.get("error"):
+                break
+        await resp.write_eof()
+        return resp
+
     # ----- allow/deny lists: the same on every hub
 
     async def hub_command(self, node, line):
@@ -201,6 +269,17 @@ class Central:
         await self.broadcast({"type": "hub", "hub": self.hub_view(node)})
         try:
             async for msg in ws:
+                if msg.type == WSMsgType.BINARY:
+                    # Part of a file: a JSON line, then the bytes
+                    head, _, data = msg.data.partition(b"\n")
+                    try:
+                        h = json.loads(head)
+                    except ValueError:
+                        continue
+                    fut = hub.fetches.get(h.get("id"))
+                    if fut and not fut.done():
+                        fut.set_result((h, data))
+                    continue
                 if msg.type != WSMsgType.TEXT:
                     continue
                 try:
@@ -466,6 +545,7 @@ def make_app(db: Db, config: dict) -> web.Application:
         web.get("/api/state", c.api_state),
         web.get("/api/nodeinfo", c.api_nodeinfo),
         web.post("/api/command", c.api_command),
+        web.get("/api/archive/{node}/{file}", c.api_archive),
         web.post("/api/bulk", c.api_bulk),
         web.get("/api/tags", c.api_tags),
         web.post("/api/tags", c.api_tags),

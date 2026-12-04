@@ -16,6 +16,7 @@
     <button type="button" data-view="channels">Channels</button>
     <button type="button" data-view="tags">Tags</button>
     <button type="button" data-view="lists">Lists</button>
+    <button type="button" data-view="archive">Archive</button>
     <button type="button" data-view="log" class="needs-operator">Log</button>
   </nav>
   <div class="me">
@@ -81,6 +82,20 @@
         <button>Add</button>
       </form>
       <div id="lists"></div>
+    </div>
+  </section>
+  <section id="view-archive" class="hidden" aria-labelledby="archive-title">
+    <div class="card">
+      <h2 id="archive-title" tabindex="-1">Archive</h2>
+      <p class="hint">What each hub records of what is heard on it (AMP_ARCHIVE in the hub's
+        settings). Operators can turn it on and off and download the recordings; admins can
+        delete them.</p>
+      <div class="row">
+        <label>Hub <select id="archive-hub"></select></label>
+        <button type="button" id="archive-refresh">Refresh</button>
+      </div>
+      <div id="archive-state"></div>
+      <div id="archive"></div>
     </div>
   </section>
   <section id="view-log" class="hidden" aria-labelledby="log-title">

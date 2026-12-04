@@ -31,7 +31,13 @@ linking and unlinking nodes; and a log of who did what. It runs on its own serve
 - **Selection and tags**: tick nodes on any of the hubs and move them to a channel, back
   to the main channel, or drop them; save a selection as a tag ("net", "ARES") and act
   on the tag later. Each node is acted on at whichever hub it is connected to.
-- **Log**: every change, with who made it, on which hub, and what the hub said.
+- **Archive**: each hub's recordings (amp-hub's `AMP_ARCHIVE`): whether it is
+  recording, a button to turn it on or off (operators), and the list of recordings with
+  their length and format. Operators download them from here (the hub sends the file
+  over its connection, nothing is opened on the hub); admins can delete them. A hub with
+  `AMP_CENTRAL_WRITE=OFF` doesn't send recordings.
+- **Log**: every change, with who made it, on which hub, and what the hub said
+  (downloads of recordings too).
 
 **Accessibility**: the pages are built to be used with a screen reader and the keyboard
 alone. Every control says what it acts on ("Drop 2000 on Main hub"), tables have
@@ -115,7 +121,10 @@ The hub keeps a WebSocket to `/hub`, authenticated with `Authorization: Bearer <
 and `X-Amp-Node`. It sends its status (the same information as `amp-hub-rx calls`)
 whenever it changes, at most every 100 ms, and runs the commands the server sends it,
 which are ordinary `amp-hub-rx` commands; the server checks each one against the user's
-role first. The page gets everything live over `/ws`.
+role first. The page gets everything live over `/ws`. A recording is downloaded a part
+at a time: the server asks the hub for each 256 KB part (`{"type": "fetch"}`), the hub
+answers with a binary message (a JSON header line and the bytes), and the server passes
+it on to the browser as it comes.
 
 ## Tests
 
