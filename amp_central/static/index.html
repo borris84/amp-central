@@ -17,6 +17,7 @@
     <button type="button" data-view="tags">Tags</button>
     <button type="button" data-view="lists">Lists</button>
     <button type="button" data-view="archive">Archive</button>
+    <button type="button" data-view="settings">Settings</button>
     <button type="button" data-view="log" class="needs-operator">Log</button>
   </nav>
   <div class="me">
@@ -96,6 +97,19 @@
       </div>
       <div id="archive-state"></div>
       <div id="archive"></div>
+    </div>
+  </section>
+  <section id="view-settings" class="hidden" aria-labelledby="settings-title">
+    <div class="card">
+      <h2 id="settings-title" tabindex="-1">Settings</h2>
+      <p class="hint">What each hub does with the nodes on it, and what is turned on in its settings.
+        Admins can change noise reduction, squelch trims, stereo positions and private nodes; operators can remove permanent
+        links and use EchoLink.</p>
+      <div class="row">
+        <label>Hub <select id="settings-hub"></select></label>
+      </div>
+      <p id="settings-note" class="notice hidden"></p>
+      <div id="settings"></div>
     </div>
   </section>
   <section id="view-log" class="hidden" aria-labelledby="log-title">

@@ -92,6 +92,9 @@ class Central:
             "version": hub.hello.get("version") if hub else None,
             "allowChanges": hub.hello.get("allowChanges", True) if hub else None,
             "status": self.last_status.get(node, {}),
+            # (from amp-hub v2026.12.40 on; None from an older one)
+            "settings": hub.hello.get("settings") if hub else None,
+            "features": hub.hello.get("features") if hub else None,
         }
 
     def state(self):
@@ -126,8 +129,9 @@ class Central:
         finally:
             hub.pending.pop(cid, None)
         if commands.changes(line):
-            self.db.audit(user["name"], node, line, text)
-            log.info("%s on %s: %s -> %s", user["name"], node, line, text.strip().replace("\n", " | ")[:200])
+            what, result = commands.redact(line), commands.redact(text)
+            self.db.audit(user["name"], node, what, result)
+            log.info("%s on %s: %s -> %s", user["name"], node, what, result.strip().replace("\n", " | ")[:200])
             await self.broadcast({"type": "audit"})
         return text
 

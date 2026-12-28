@@ -7,15 +7,22 @@ import re
 
 # Commands that only look
 READ = [
-    r"calls", r"links", r"help",
+    r"calls", r"(rpt )?links", r"(rpt )?channels", r"help",
     r"rpt (stats|lstats|nodes|show variables) \S+",
     r"(rpt )?playback( status)?",
     r"(rpt )?squelch trim( (?!reload\b)\S+)?",
+    r"denoise( (?!reload\b)\S+)?",
+    r"stream positions",
+    r"echolink( status| stations| find \S+)?",
+    r"usrp",
     r"core show (version|uptime( seconds)?)",
     r"(rpt )?lists( json)?",
     r"database (show|get)( \S+){0,2}",
     r"(rpt )?archive( (list|json)( \d{1,4})?)?",
 ]
+
+# These look too, but only an admin may: private nodes' addresses can have secrets in them
+READ_ADMIN = [r"private( show)?"]
 
 # Commands that an operator (a net control) may also send
 OPERATE = [
@@ -25,6 +32,8 @@ OPERATE = [
     r"(rpt )?playback \S+ .+",
     r"(rpt )?playback stop",
     r"(rpt )?archive (on|off)",
+    r"echolink (connect|drop) \S+",
+    r"echolink chat .+",
 ]
 
 
@@ -47,4 +56,9 @@ def allowed(role: str, line: str) -> bool:
 
 def changes(line: str) -> bool:
     """Whether a command changes something (these go in the audit log)."""
-    return not _matches(READ, " ".join(line.split()))
+    return not _matches(READ + READ_ADMIN, " ".join(line.split()))
+
+
+def redact(text: str) -> str:
+    """Takes the secret out of a node's address (radio@host:4569/1999,secret), for the log."""
+    return re.sub(r"(@\S+?/[^\s,/]+),(?!NONE\b)[^\s)]+", r"\1,***", text)

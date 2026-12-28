@@ -16,7 +16,8 @@ linking and unlinking nodes; and a log of who did what. It runs on its own serve
 - **Hubs**: a card per hub, online or not, with every call: node (and its call sign,
   description and location from AllStarLink's node list), the talker ID, transceive or
   monitor, channel, address, how long it has been connected and when it last talked. A
-  call that is talking lights up as it happens.
+  call that is talking lights up as it happens. A node that isn't heard says why (timed out, noise,
+  DTMF, a broadcast), and the nodes behind each link can be opened.
 - **Actions** (operators and admins): drop a node, move it to a channel, make a link 
   monitor or transceive, connect a node (optionally as a permanent link), see the
   permanent links. Admins can also run any `amp-hub-rx` command on a hub.
@@ -36,6 +37,11 @@ linking and unlinking nodes; and a log of who did what. It runs on its own serve
   their length and format. Operators download them from here (the hub sends the file
   over its connection, nothing is opened on the hub); admins can delete them. A hub with
   `AMP_CENTRAL_WRITE=OFF` doesn't send recordings.
+- **Settings**: for each hub, what is turned on in its settings (noise check, DTMF mute, link
+  telemetry and so on; these can only be changed on the hub), and what it does with single nodes: noise reduction, 
+  squelch trims, permanent links and stereo positions in the stream, with a button to take each
+  one away and a form to add one. EchoLink, USRP and private nodes are there too on the hubs that have
+  them. Noise reduction can also be turned on and off next to each call. This needs amp-hub v2026.12.40 or later.
 - **Log**: every change, with who made it, on which hub, and what the hub said
   (downloads of recordings too).
 
@@ -47,8 +53,9 @@ updates change only what changed and leave the keyboard focus where it was. Noth
 shown by color alone, and text meets WCAG AA contrast in light and dark mode. The tests
 check this in a real browser on every view.
 
-Roles: **viewer** (looks), **operator** (the actions; not hub settings like squelch
-trims), **admin** (everything).
+Roles: **viewer** (looks), **operator** (the actions, permanent links and EchoLink; not hub settings like squelch
+trims and noise reduction), **admin** (everything). Only admins see private nodes, because their addresses 
+can have secrets in them; the secrets are left out of the log.
 
 ## Install
 

@@ -78,6 +78,8 @@ function nodeName(n) {
   return i ? `${i.call} ${i.desc} ${i.loc}`.trim() : "";
 }
 const MODES = { T: "transceive", R: "monitor", C: "connecting" };
+// The lists of nodes behind a link that are open ("hub/node")
+const openBehind = new Set();
 const hubName = (node) => (state.hubs.find((h) => h.node === node) || { name: node }).name;
 
 // ----- the hubs
@@ -174,7 +176,8 @@ function updateCard(c, h) {
   const want = calls.map((x) => x.node);
   for (const n of Object.keys(c.rows)) if (!want.includes(n)) { c.rows[n].tr.remove(); delete c.rows[n]; }
   calls.forEach((call, i) => {
-    const key = JSON.stringify([call, h.online, me.role, selected.has(call.node), names[call.node] || null]);
+    const key = JSON.stringify([call, h.online, me.role, selected.has(call.node), names[call.node] || null,
+      denoised(h, call.node), trimOf(h, call.node)]);
     let r = c.rows[call.node];
     if (!r || r.key !== key) {
       const tr = callRow(h, call);
@@ -195,6 +198,22 @@ function replaceKeepingFocus(oldEl, newEl) {
   if (key) $(`[data-key="${CSS.escape(key)}"]`, newEl)?.focus();
 }
 
+// Noise reduction (null: the hub doesn't say, it is older) and the squelch trim of a node
+function denoised(h, node) {
+  const d = (h.status || {}).denoise;
+  return Array.isArray(d) ? d.includes(node) : null;
+}
+const trimOf = (h, node) => ((h.status || {}).trims || {})[node] || 0;
+// "T2000,R2001" -> ["2000", "2001"]
+const behind = (c) => (c.behind || "").split(",").map((x) => x.trim().slice(1)).filter(Boolean);
+// Why a call isn't heard, or its mode
+function modeText(c) {
+  return c.bridging ? `bridging ${c.bridging} (warned)` : c.timedOut ? "timed out (muted)" :
+    c.noiseMuted ? "noise (muted)" : c.dtmfMuted ? "DTMF (muted)" : c.broadcastMuted ? "broadcast (not heard)" :
+    c.trunkChannel ? `trunk, channel ${c.trunkChannel}` : c.trunk ? "trunk" : (MODES[c.mode] || c.mode);
+}
+const isWarn = (c) => !!(c.bridging || c.timedOut || c.noiseMuted || c.dtmfMuted || c.broadcastMuted);
+
 function callRow(h, c) {
   const who = `${c.node} on ${h.name}`;
   const sel = el("input", { type: "checkbox", "data-key": "sel", "aria-label": `Select ${c.node}`,
@@ -209,20 +228,31 @@ function callRow(h, c) {
       el("button", { "data-key": "mode", "aria-label": `${c.mode === "R" ? "Transceive" : "Monitor"} ${who}`,
         title: c.mode === "R" ? "it hears the hub again" : "it hears nothing from the hub",
         onclick: () => command(h.node, `rpt cmd ${h.node} ilink ${c.mode === "R" ? 3 : 2} ${c.node}`) },
-        c.mode === "R" ? "Transceive" : "Monitor"),
+        c.mode === "R" ? "Transceive" : "Monitor"));
+    const dn = denoised(h, c.node);
+    if (can("admin") && dn !== null && !c.trunk && h.allowChanges !== false)
+      actions.append(el("button", { "data-key": "denoise", "aria-label": `Denoise ${dn ? "off" : "on"} for ${who}`,
+        title: dn ? "it has noise reduction now" : "takes background noise out of its audio",
+        onclick: () => command(h.node, `denoise ${c.node} ${dn ? "off" : "on"}`) }, dn ? "Denoise off" : "Denoise on"));
+    actions.append(
       el("button", { "data-key": "drop", class: "danger", "aria-label": `Drop ${who}`,
         onclick: () => confirm(`Drop ${who}?`) &&
           command(h.node, c.permanent ? `rpt cmd ${h.node} ilink 1 ${c.node}` : `call drop ${c.node}`) }, "Drop"));
   }
   const talker = c.talker && c.talker !== c.node ? ` (${c.talker})` : "";
+  const trim = trimOf(h, c.node), far = behind(c);
   return el("tr", { class: (c.keyed ? "keyed" : "") + (c.mode === "C" ? " connecting" : "") },
     el("td", {}, sel),
     el("th", { scope: "row", class: "node" }, c.node,
-      c.permanent ? el("span", { class: "tag", title: "permanent link" }, el("span", { "aria-hidden": "true" }, "P"), sr(" permanent")) : null),
-    el("td", {}, (nodeName(c.node) || (c.app ? "app" : "")) + talker),
-    el("td", { class: c.timedOut || c.bridging ? "warn" : "" }, c.bridging ? `bridging ${c.bridging} (warned)` :
-      c.timedOut ? "timed out (muted)" :
-      c.trunkChannel ? `trunk, channel ${c.trunkChannel}` : c.trunk ? "trunk" : (MODES[c.mode] || c.mode)),
+      c.permanent ? el("span", { class: "tag", title: "permanent link" }, el("span", { "aria-hidden": "true" }, "P"), sr(" permanent")) : null,
+      denoised(h, c.node) ? el("span", { class: "tag plain" }, "noise reduction") : null,
+      trim ? el("span", { class: "tag plain" }, `trim ${trim} ms`) : null),
+    el("td", {}, (nodeName(c.node) || (c.app ? "app" : "")) + talker,
+      far.length ? el("details", { open: openBehind.has(`${h.node}/${c.node}`),
+        ontoggle: (e) => openBehind[e.target.open ? "add" : "delete"](`${h.node}/${c.node}`) },
+        el("summary", { "data-key": "behind" }, `${far.length} more behind ${c.node}`),
+        far.join(", ")) : null),
+    el("td", { class: isWarn(c) ? "warn" : "" }, modeText(c)),
     el("td", {}, c.channel ? String(c.channel) : "main"),
     el("td", { class: "muted peer" }, sr(c.outbound ? "we called, " : "it called, "),
       el("span", { "aria-hidden": "true" }, c.outbound ? "→ " : "← "), c.ip || ""),
@@ -416,6 +446,148 @@ function drawArchive() {
     readOnly ? el("p", { class: "muted" }, "This hub is read only (AMP_CENTRAL_WRITE=OFF): recordings can't be downloaded from it here.") : "");
 }
 
+// ----- settings: what a hub does with its nodes, and what is on
+
+let settingsKey = null;   // what is drawn now
+let settingsHub = "";
+const settingsOut = {};   // hub -> {echolink, private}: the text that the hub gave
+
+function drawSettings() {
+  if ($("#view-settings").classList.contains("hidden")) return;
+  const sel = $("#settings-hub"), box = $("#settings"), note = $("#settings-note");
+  const options = state.hubs.map((h) => [h.node, `${h.name}${h.online ? "" : " (offline)"}`]);
+  if (!sel.contains(document.activeElement) && JSON.stringify(options) !== sel.dataset.options) {
+    const was = sel.value;
+    sel.replaceChildren(...options.map(([v, n]) => el("option", { value: v }, n)));
+    if (options.some((o) => o[0] === was)) sel.value = was;
+    sel.dataset.options = JSON.stringify(options);
+  }
+  const h = state.hubs.find((x) => x.node === sel.value);
+  if (!h) { settingsKey = null; box.replaceChildren(el("p", { class: "muted" }, "No hubs.")); return; }
+  const st = h.status || {};
+  const connected = (st.calls || []).filter((c) => c.mode !== "C").map((c) => c.node);
+  const links = (st.links || []).map((l) => ({ ...l, up: connected.includes(l.node) }));
+  const key = JSON.stringify([h.node, h.online, h.allowChanges, me.role, h.settings, h.features,
+    st.denoise, st.trims, links, st.positions, settingsOut[h.node]]);
+  if (key === settingsKey) return;
+  // What is being typed stays, unless it is another hub
+  const typed = {};
+  const f = document.activeElement;
+  const focus = f && box.contains(f) ? f.dataset.key : null;
+  if (settingsHub === h.node)
+    box.querySelectorAll("input[data-key], select[data-key]").forEach((i) => { typed[i.dataset.key] = i.value; });
+  settingsKey = key;
+  settingsHub = h.node;
+
+  const old = h.online && !h.settings;
+  note.classList.toggle("hidden", h.online && !old && h.allowChanges !== false);
+  note.textContent = !h.online ? `${h.name} is offline: this is how it was, and it can't be changed now.` :
+    old ? `${h.name} has an older amp-hub, which doesn't say what is turned on. Update it to see everything here.` :
+    `${h.name} is read only (AMP_CENTRAL_WRITE=OFF): nothing can be changed from here.`;
+  const may = (role) => can(role) && h.online && h.allowChanges !== false;
+  const run = (line) => command(h.node, line);
+
+  // A part of the page: a table of nodes with a button for each, and a form to add one
+  const part = (id, title, hint, heads, rows, form) => el("section", { class: "setting", "aria-labelledby": `set-${id}` },
+    el("h3", { id: `set-${id}` }, title), el("p", { class: "hint" }, hint),
+    rows.length ? el("table", { class: "calls" }, el("caption", { class: "sr-only" }, `${title} on ${h.name}`),
+      el("thead", {}, el("tr", {}, ...heads.map((x) => el("th", { scope: "col" }, x)), el("th", { scope: "col" }, sr("Actions")))),
+      el("tbody", {}, ...rows.map((r) => el("tr", {}, el("th", { scope: "row", class: "node" }, r.cells[0]),
+        ...r.cells.slice(1).map((x) => el("td", {}, x)), el("td", { class: "actions" }, r.button || null)))))
+      : el("p", { class: "muted" }, "None."),
+    form || null);
+  const button = (dataKey, label, text, line, ask) => el("button", { type: "button", class: "danger", "data-key": dataKey,
+    "aria-label": label, onclick: () => (!ask || confirm(ask)) && run(line) }, text);
+  const form = (id, label, inputs, text, line) => el("form", { class: "row", "aria-label": `${label} on ${h.name}`,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(e.target));
+      for (const k in v) v[k] = v[k].trim();
+      // (cleared first: the page can be drawn again before the answer comes)
+      e.target.querySelectorAll("input").forEach((i) => { i.value = ""; });
+      const r = await run(line(v));
+      if (id.startsWith("private") && r) loadSettingsText(h.node, "private", "private");
+      if (id.startsWith("echolink") && r) loadSettingsText(h.node, "echolink", "echolink");
+    } }, ...inputs.map(([name, l, attrs]) => el("label", {}, `${l} `,
+      el("input", { name, required: true, autocomplete: "off", "data-key": `${id}-${name}`, ...attrs }))),
+    el("button", { "data-key": `${id}-go` }, text));
+  const NODE = ["node", "Node or call sign", { size: 12, maxlength: 15 }];
+  const parts = [];
+
+  if (h.settings) parts.push(el("section", { class: "setting", "aria-labelledby": "set-on" },
+    el("h3", { id: "set-on" }, "What is turned on"),
+    el("p", { class: "hint" }, "These are in the hub's /etc/amp-hub.env, and can only be changed there."),
+    el("table", { class: "calls" }, el("caption", { class: "sr-only" }, `What is turned on at ${h.name}`),
+      el("thead", {}, el("tr", {}, ...["Setting", "Now", "Name in the file"].map((x) => el("th", { scope: "col" }, x)))),
+      el("tbody", {}, ...h.settings.map((s) => el("tr", {}, el("th", { scope: "row", class: "node" }, s.name),
+        el("td", { class: s.on ? "" : "muted" }, s.value), el("td", { class: "muted" }, s.key)))))));
+
+  if (Array.isArray(st.denoise)) parts.push(part("denoise", "Noise reduction",
+    "Background noise is taken out of the audio of these nodes.", ["Node", "Name"],
+    st.denoise.map((n) => ({ cells: [n, nodeName(n)], button: may("admin") &&
+      button(`denoise-${n}`, `Turn off noise reduction for ${n}`, "Turn off", `denoise ${n} off`) })),
+    may("admin") && form("denoise", "Turn on noise reduction", [NODE], "Turn on", (v) => `denoise ${v.node} on`)));
+
+  if (st.trims) parts.push(part("trims", "Squelch trims",
+    "This much is cut off the end of each transmission, for nodes with a long squelch tail.", ["Node", "Name", "Trim"],
+    Object.entries(st.trims).map(([n, ms]) => ({ cells: [n, nodeName(n), `${ms} ms`], button: may("admin") &&
+      button(`trim-${n}`, `Remove the squelch trim of ${n}`, "Remove", `squelch trim ${n} off`) })),
+    may("admin") && form("trim", "Set a squelch trim", [NODE, ["ms", "Milliseconds (1 to 2000)", { type: "number", min: 1, max: 2000 }]],
+      "Set", (v) => `squelch trim ${v.node} ${v.ms}`)));
+
+  if (Array.isArray(st.links)) parts.push(part("links", "Permanent links",
+    "The hub dials these again whenever they drop. Add one with Connect in the Hubs view.", ["Node", "Name", "Mode", "Now"],
+    links.map((l) => ({ cells: [l.node, nodeName(l.node), l.trunk ? "trunk" : MODES[l.mode] || l.mode, l.up ? "connected" : "not connected"],
+      button: may("operator") && button(`link-${l.node}`, `Remove the permanent link to ${l.node}`, "Remove",
+        `rpt cmd ${h.node} ilink 11 ${l.node}`, `Remove the permanent link to ${l.node}, and disconnect it?`) }))));
+
+  if (st.positions) parts.push(part("positions", "Stereo positions in the stream",
+    "Where these nodes are heard, from -100 (left) to 100 (right). The others take the next free place.", ["Node", "Name", "Position"],
+    Object.entries(st.positions).map(([n, p]) => ({ cells: [n, nodeName(n), String(p)], button: may("admin") &&
+      button(`pos-${n}`, `Remove the stereo position of ${n}`, "Remove", `stream position ${n} off`) })),
+    may("admin") && form("pos", "Set a stereo position", [NODE, ["pos", "Position (-100 to 100)", { type: "number", min: -100, max: 100 }]],
+      "Set", (v) => `stream position ${v.node} ${v.pos}`)));
+
+  // What the hub only has as text
+  const text = (id, title, hint, what, ...forms) => {
+    const t = (settingsOut[h.node] || {})[what];
+    return el("section", { class: "setting", "aria-labelledby": `set-${id}` }, el("h3", { id: `set-${id}` }, title),
+      el("p", { class: "hint" }, hint),
+      t ? el("pre", { class: "out", tabindex: "0", "data-key": `${id}-out`, "aria-label": `${title} on ${h.name}` }, t) : null,
+      h.online ? el("button", { type: "button", "data-key": `${id}-show`, onclick: () => loadSettingsText(h.node, what, what, true) },
+        t ? "Refresh " : "Show ", sr(title)) : null, ...forms.filter(Boolean));
+  };
+  const features = h.features || [];
+  if (features.includes("echolink")) {
+    const STATION = ["station", "Station number or call sign", { size: 14 }];
+    parts.push(text("echolink", "EchoLink", "The directory and the stations that are connected.", "echolink",
+      may("operator") && form("echolink-connect", "Connect to an EchoLink station", [STATION], "Connect", (v) => `echolink connect ${v.station}`),
+      may("operator") && form("echolink-drop", "Drop an EchoLink station", [STATION], "Drop", (v) => `echolink drop ${v.station}`),
+      may("operator") && form("echolink-chat", "Send text to the EchoLink stations", [["text", "Text to the stations", { size: 30 }]],
+        "Send", (v) => `echolink chat ${v.text}`)));
+  }
+  if (features.includes("usrp")) parts.push(text("usrp", "USRP", "The DVSwitch or other USRP partner of this node.", "usrp"));
+  if (features.includes("private") && can("admin")) parts.push(text("private", "Private nodes",
+    "Nodes that aren't in AllStarLink's directory, and where they are. All of the nodes of a hub share these.", "private",
+    may("admin") && form("private", "Add a private node", [["node", "Node", { size: 10 }],
+      ["uri", "Address (radio@192.0.2.5:4569/1999,NONE)", { size: 32 }]], "Add", (v) => `private put ${v.node} ${v.uri}`),
+    may("admin") && form("private-del", "Remove a private node", [["node", "Node to remove", { size: 10 }]], "Remove",
+      (v) => `private del ${v.node}`)));
+
+  box.replaceChildren(...parts);
+  for (const [k, v] of Object.entries(typed)) { const i = $(`[data-key="${CSS.escape(k)}"]`, box); if (i) i.value = v; }
+  if (focus) ($(`[data-key="${CSS.escape(focus)}"]`, box) || $("#settings-title")).focus();
+}
+
+async function loadSettingsText(hub, what, line, say = false) {
+  try {
+    const r = await api("/api/command", { hub, line });
+    (settingsOut[hub] ||= {})[what] = r.text.trim();
+    drawSettings();
+    if (say) $("#status-live").textContent = r.text;
+  } catch (e) { toast(e.message, true); }
+}
+
 // ----- tags, log
 
 function drawTags() {
@@ -461,13 +633,14 @@ async function bulk(action, nodes, channel) {
 }
 
 function show(view, focus = false) {
-  for (const v of ["hubs", "channels", "tags", "lists", "archive", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
+  for (const v of ["hubs", "channels", "tags", "lists", "archive", "settings", "log"]) $(`#view-${v}`).classList.toggle("hidden", v !== view);
   document.querySelectorAll("nav button").forEach((b) => {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
   if (view === "log") drawLog();
   if (view === "lists") loadLists();
   if (view === "archive") loadArchive();
+  if (view === "settings") { settingsKey = null; drawSettings(); }
   if (focus) $(`#view-${view} h2`)?.focus();
   drawSel();
 }
@@ -514,18 +687,18 @@ function connect() {
       clockSkew = Date.now() / 1000 - m.state.time;
       $("#me").textContent = `${me.name} (${me.role})`;
       document.body.classList.toggle("operator", can("operator"));
-      drawHubs(); drawTags(); drawChannels(); lookupNames();
+      drawHubs(); drawTags(); drawChannels(); drawSettings(); lookupNames();
     } else if (m.type === "hub") {
       const i = state.hubs.findIndex((h) => h.node === m.hub.node);
       const was = i >= 0 ? state.hubs[i].online : null;
       if (i >= 0) state.hubs[i] = m.hub; else state.hubs.push(m.hub);
       if (was !== null && was !== m.hub.online) announce(`${m.hub.name} is ${m.hub.online ? "online" : "offline"}`);
-      drawHubs(); drawTags(); drawChannels();
+      drawHubs(); drawTags(); drawChannels(); drawSettings();
     } else if (m.type === "status") {
       const h = state.hubs.find((h) => h.node === m.node);
       if (h) {
         announceChanges(m.node, h.status || {}, m.status);
-        h.status = m.status; drawHubs(); drawTags(); drawChannels(); lookupNames();
+        h.status = m.status; drawHubs(); drawTags(); drawChannels(); drawSettings(); lookupNames();
       }
     } else if (m.type === "tags") {
       state.tags = m.tags; drawTags();
@@ -574,6 +747,7 @@ $("#listform").addEventListener("submit", async (e) => {
 $("#toast-close").addEventListener("click", () => $("#toast").classList.add("hidden"));
 $("#archive-hub").addEventListener("change", loadArchive);
 $("#archive-refresh").addEventListener("click", loadArchive);
+$("#settings-hub").addEventListener("change", () => { settingsKey = null; drawSettings(); });
 const at = $("#announce-talkers");
 at.checked = announceTalkers;
 at.addEventListener("change", () => {

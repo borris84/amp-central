@@ -83,11 +83,15 @@ class TestDb(unittest.TestCase):
 class TestCommands(unittest.TestCase):
     def test_roles(self):
         read = ["calls", "links", "rpt stats 506317", "playback", "squelch trim", "core show uptime seconds",
-                "archive", "archive list", "archive json 200"]
+                "archive", "archive list", "archive json 200", "channels", "rpt links", "denoise", "denoise 2000",
+                "stream positions", "echolink", "echolink status", "echolink find W1AW", "usrp"]
         operate = ["call drop 2000", "rpt call channel 2000 3", "rpt cmd 506317 ilink 3 2000",
                    "rpt cmd 506317 ilink 6 0", "rpt fun 506317 *32000", "playback 506317 -h id", "playback stop",
-                   "archive on", "archive off"]
-        admin = ["squelch trim 2000 300", "squelch trim reload", "anything at all",
+                   "archive on", "archive off", "rpt cmd 506317 ilink 11 2000", "echolink connect W1AW-L",
+                   "echolink drop 12345", "echolink chat hello all"]
+        admin = ["denoise 2000 on", "denoise 2000 off", "denoise reload", "stream position 2000 -50",
+                 "private", "private show", "private put 1999 radio@192.0.2.5/1999,NONE", "private del 1999",
+                 "squelch trim 2000 300", "squelch trim reload", "anything at all",
                  "archive delete 2026-01-01-00-00-00-2000.wav"]
         for line in read:
             self.assertTrue(commands.allowed("viewer", line), line)
@@ -100,6 +104,15 @@ class TestCommands(unittest.TestCase):
         for line in admin:
             self.assertFalse(commands.allowed("operator", line), line)
             self.assertTrue(commands.allowed("admin", line), line)
+        # Private nodes' secrets: only an admin sees them, and they don't go in the log
+        self.assertFalse(commands.changes("private show"))
+        self.assertTrue(commands.changes("private put 1999 x"))
+        for secret, clean in (
+                ("private put 1999 radio@192.0.2.5:4569/1999,s3cret", "private put 1999 radio@192.0.2.5:4569/1999,***"),
+                ("rpt cmd 1 ilink 13 iax:u@h/2000,s3cret", "rpt cmd 1 ilink 13 iax:u@h/2000,***"),
+                ("at radio@h/1999,s3cret (address not known)", "at radio@h/1999,*** (address not known)"),
+                ("iax:radio@h/1999,NONE", "iax:radio@h/1999,NONE"), ("call drop 2000", "call drop 2000")):
+            self.assertEqual(commands.redact(secret), clean)
         self.assertFalse(commands.allowed("admin", ""))
         self.assertFalse(commands.allowed("nobody", "calls"))
         # Spaces don't matter, other words do
