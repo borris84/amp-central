@@ -177,7 +177,7 @@ function updateCard(c, h) {
   for (const n of Object.keys(c.rows)) if (!want.includes(n)) { c.rows[n].tr.remove(); delete c.rows[n]; }
   calls.forEach((call, i) => {
     const key = JSON.stringify([call, h.online, me.role, selected.has(call.node), names[call.node] || null,
-      denoised(h, call.node), trimOf(h, call.node)]);
+      denoised(h, call.node), emphasisOf(h, call.node), trimOf(h, call.node)]);
     let r = c.rows[call.node];
     if (!r || r.key !== key) {
       const tr = callRow(h, call);
@@ -202,6 +202,12 @@ function replaceKeepingFocus(oldEl, newEl) {
 function denoised(h, node) {
   const d = (h.status || {}).denoise;
   return Array.isArray(d) ? d.includes(node) : null;
+}
+// The emphasis correction of a node: "deemph", "preemph" or "off" (null: the hub is older)
+const EMPHASIS = { deemph: "de-emphasis", preemph: "pre-emphasis" };
+function emphasisOf(h, node) {
+  const e = (h.status || {}).emphasis;
+  return e ? e[node] || "off" : null;
 }
 const trimOf = (h, node) => ((h.status || {}).trims || {})[node] || 0;
 // "T2000,R2001" -> ["2000", "2001"]
@@ -229,6 +235,12 @@ function callRow(h, c) {
         title: c.mode === "R" ? "it hears the hub again" : "it hears nothing from the hub",
         onclick: () => command(h.node, `rpt cmd ${h.node} ilink ${c.mode === "R" ? 3 : 2} ${c.node}`) },
         c.mode === "R" ? "Transceive" : "Monitor"));
+    const em = emphasisOf(h, c.node);
+    if (can("admin") && em !== null && !c.trunk && h.allowChanges !== false)
+      actions.append(el("select", { "data-key": "emphasis", "aria-label": `Emphasis correction for ${who}`,
+        title: "for a node that sounds thin and sharp (de-emphasis) or muffled (pre-emphasis)",
+        onchange: (e) => command(h.node, `emphasis ${c.node} ${e.target.value}`) },
+        ...[["off", "emphasis as sent"], ...Object.entries(EMPHASIS)].map(([v, t]) => el("option", { value: v, selected: v === em }, t))));
     const dn = denoised(h, c.node);
     if (can("admin") && dn !== null && !c.trunk && h.allowChanges !== false)
       actions.append(el("button", { "data-key": "denoise", "aria-label": `Denoise ${dn ? "off" : "on"} for ${who}`,
@@ -245,6 +257,7 @@ function callRow(h, c) {
     el("td", {}, sel),
     el("th", { scope: "row", class: "node" }, c.node,
       c.permanent ? el("span", { class: "tag", title: "permanent link" }, el("span", { "aria-hidden": "true" }, "P"), sr(" permanent")) : null,
+      EMPHASIS[emphasisOf(h, c.node)] ? el("span", { class: "tag plain" }, EMPHASIS[emphasisOf(h, c.node)]) : null,
       denoised(h, c.node) ? el("span", { class: "tag plain" }, "noise reduction") : null,
       trim ? el("span", { class: "tag plain" }, `trim ${trim} ms`) : null),
     el("td", {}, (nodeName(c.node) || (c.app ? "app" : "")) + talker,
@@ -468,7 +481,7 @@ function drawSettings() {
   const connected = (st.calls || []).filter((c) => c.mode !== "C").map((c) => c.node);
   const links = (st.links || []).map((l) => ({ ...l, up: connected.includes(l.node) }));
   const key = JSON.stringify([h.node, h.online, h.allowChanges, me.role, h.settings, h.features,
-    st.denoise, st.trims, links, st.positions, settingsOut[h.node]]);
+    st.emphasis, st.denoise, st.trims, links, st.positions, settingsOut[h.node]]);
   if (key === settingsKey) return;
   // What is being typed stays, unless it is another hub
   const typed = {};
@@ -509,6 +522,8 @@ function drawSettings() {
       if (id.startsWith("private") && r) loadSettingsText(h.node, "private", "private");
       if (id.startsWith("echolink") && r) loadSettingsText(h.node, "echolink", "echolink");
     } }, ...inputs.map(([name, l, attrs]) => el("label", {}, `${l} `,
+      attrs.choices ? el("select", { name, "data-key": `${id}-${name}` },
+        ...attrs.choices.map(([v, t]) => el("option", { value: v }, t))) :
       el("input", { name, required: true, autocomplete: "off", "data-key": `${id}-${name}`, ...attrs }))),
     el("button", { "data-key": `${id}-go` }, text));
   const NODE = ["node", "Node or call sign", { size: 12, maxlength: 15 }];
@@ -521,6 +536,14 @@ function drawSettings() {
       el("thead", {}, el("tr", {}, ...["Setting", "Now", "Name in the file"].map((x) => el("th", { scope: "col" }, x)))),
       el("tbody", {}, ...h.settings.map((s) => el("tr", {}, el("th", { scope: "row", class: "node" }, s.name),
         el("td", { class: s.on ? "" : "muted" }, s.value), el("td", { class: "muted" }, s.key)))))));
+
+  if (st.emphasis) parts.push(part("emphasis", "Emphasis correction",
+    "For nodes that aren't set up right: de-emphasis for one that sounds thin and sharp, pre-emphasis for one that sounds muffled.",
+    ["Node", "Name", "Correction"],
+    Object.entries(st.emphasis).map(([n, e]) => ({ cells: [n, nodeName(n), EMPHASIS[e] || e], button: may("admin") &&
+      button(`emphasis-${n}`, `Turn off the emphasis correction for ${n}`, "Turn off", `emphasis ${n} off`) })),
+    may("admin") && form("emphasis", "Correct the emphasis of a node",
+      [NODE, ["kind", "Correction", { choices: Object.entries(EMPHASIS) }]], "Set", (v) => `emphasis ${v.node} ${v.kind}`)));
 
   if (Array.isArray(st.denoise)) parts.push(part("denoise", "Noise reduction",
     "Background noise is taken out of the audio of these nodes.", ["Node", "Name"],

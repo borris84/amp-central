@@ -84,12 +84,14 @@ class TestCommands(unittest.TestCase):
     def test_roles(self):
         read = ["calls", "links", "rpt stats 506317", "playback", "squelch trim", "core show uptime seconds",
                 "archive", "archive list", "archive json 200", "channels", "rpt links", "denoise", "denoise 2000",
+                "emphasis", "emphasis 2000", "rpt emphasis",
                 "stream positions", "echolink", "echolink status", "echolink find W1AW", "usrp"]
         operate = ["call drop 2000", "rpt call channel 2000 3", "rpt cmd 506317 ilink 3 2000",
                    "rpt cmd 506317 ilink 6 0", "rpt fun 506317 *32000", "playback 506317 -h id", "playback stop",
                    "archive on", "archive off", "rpt cmd 506317 ilink 11 2000", "echolink connect W1AW-L",
                    "echolink drop 12345", "echolink chat hello all"]
-        admin = ["denoise 2000 on", "denoise 2000 off", "denoise reload", "stream position 2000 -50",
+        admin = ["emphasis 2000 deemph", "emphasis 2000 off", "rpt emphasis 2000 preemph", "emphasis reload",
+                 "denoise 2000 on", "denoise 2000 off", "denoise reload", "stream position 2000 -50",
                  "private", "private show", "private put 1999 radio@192.0.2.5/1999,NONE", "private del 1999",
                  "squelch trim 2000 300", "squelch trim reload", "anything at all",
                  "archive delete 2026-01-01-00-00-00-2000.wav"]

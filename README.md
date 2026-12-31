@@ -38,10 +38,11 @@ linking and unlinking nodes; and a log of who did what. It runs on its own serve
   over its connection, nothing is opened on the hub); admins can delete them. A hub with
   `AMP_CENTRAL_WRITE=OFF` doesn't send recordings.
 - **Settings**: for each hub, what is turned on in its settings (noise check, DTMF mute, link
-  telemetry and so on; these can only be changed on the hub), and what it does with single nodes: noise reduction, 
+  telemetry and so on; these can only be changed on the hub), and what it does with single nodes: emphasis correction, noise reduction, 
   squelch trims, permanent links and stereo positions in the stream, with a button to take each
   one away and a form to add one. EchoLink, USRP and private nodes are there too on the hubs that have
-  them. Noise reduction can also be turned on and off next to each call. This needs amp-hub v2026.12.40 or later.
+  them. Noise reduction can also be turned on and off next to each call. This needs amp-hub v2026.12.40 or later. Emphasis
+  correction needs v2026.12.48, and is a menu next to each call.
 - **Log**: every change, with who made it, on which hub, and what the hub said
   (downloads of recordings too).
 
